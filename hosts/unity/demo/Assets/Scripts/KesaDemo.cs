@@ -75,6 +75,9 @@ public sealed class KesaDemo : MonoBehaviour
     private BotSeat? _bot;
     private IScriptBot? _botScript;
     private IHostOperator? _host;
+    private Match? _game;
+    private Label? _busy;
+    private float _busyFor;
     private long _problemsSeen;
     private string _botProblems = "";
     private long _questionsAt = -1;
@@ -110,13 +113,19 @@ public sealed class KesaDemo : MonoBehaviour
         foreach (var p in mods.Inputs.Problems) Debug.LogWarning("Kesa inputs: " + p);
         if (mods.Disabled.Count > 0) Debug.LogWarning("Kesa mods disabled by errors: " + string.Join(", ", mods.Disabled));
         var game = mods.NewMatch(1);
-        _host = game.Host;
-        var world = game.Host.World;
+        _game = game;
+        // 판 준비는 World로 하고, 그 뒤로는 Host로만 (커널이 작업 스레드에서 돈다, G499)
+        var world = game.World;
         if (startCommand.Length > 0 && !world.Submit("host", startCommand, new Dictionary<string, Value>()).Succeeded)
             throw new InvalidOperationException("the start command '" + startCommand + "' was refused");
 
         var seat = world.SeatChoices().FirstOrDefault(id => world.DefOf(id) == seatDef);
         if (seat.Value == 0) throw new InvalidOperationException("no seat with the Def '" + seatDef + "'");
+        string? seatDefId = world.DefOf(seat);
+        var botSeat = botSeatDef.Length > 0 ? world.SeatChoices().FirstOrDefault(id => world.DefOf(id) == botSeatDef) : default;
+        if (botSeatDef.Length > 0 && botSeat.Value == 0)
+            throw new InvalidOperationException("no seat with the Def '" + botSeatDef + "' for the bot");
+        _host = game.Host;
         await game.Host.Seat(seat.Value, connection);
         var session = await game.Host.Open(connection);
         Session = session;
@@ -125,8 +134,6 @@ public sealed class KesaDemo : MonoBehaviour
         // 빈자리는 질문에 아무도 답하지 않아 판이 멈추므로 봇을 앉힌다 (G366)
         if (botSeatDef.Length > 0)
         {
-            var botSeat = world.SeatChoices().FirstOrDefault(id => world.DefOf(id) == botSeatDef);
-            if (botSeat.Value == 0) throw new InvalidOperationException("no seat with the Def '" + botSeatDef + "' for the bot");
             await game.Host.Seat(botSeat.Value, "bot", ai: true);
             var botSession = await game.Host.Open("bot");
             _botScript = await botSession.Bot(botName, botSeat.Value);
@@ -144,7 +151,7 @@ public sealed class KesaDemo : MonoBehaviour
         if (!read.Succeeded) throw new InvalidOperationException(string.Join("\n", read.Problems));
         var document = read.Document!;
         var arguments = new Dictionary<string, BridgeValue>();
-        if (document.SeatParameter != null) arguments[document.SeatParameter] = new BridgeEntity(seat.Value, world.DefOf(seat));
+        if (document.SeatParameter != null) arguments[document.SeatParameter] = new BridgeEntity(seat.Value, seatDefId);
         var mounted = await ui.MountAsync(document, arguments);
         if (mounted.Problems.Count > 0) throw new InvalidOperationException(string.Join("\n", mounted.Problems));
         ui.ActionResult += (name, result) =>
@@ -161,6 +168,13 @@ public sealed class KesaDemo : MonoBehaviour
         ui.Hold = _board;
         _inputs = new ModInputs(mods.Inputs);
         _root = root;
+        // 커널이 오래 일하면 띄운다 (G496)
+        _busy = new Label("…") { pickingMode = PickingMode.Ignore };
+        _busy.style.position = Position.Absolute;
+        _busy.style.right = 12;
+        _busy.style.bottom = 12;
+        _busy.style.display = DisplayStyle.None;
+        root.Add(_busy);
         // 모델(PBR 재질)은 빛이 없으면 거의 검다
         if (FindFirstObjectByType<Light>() == null)
         {
@@ -330,11 +344,24 @@ public sealed class KesaDemo : MonoBehaviour
         return picked != null && picked != _root && picked != panel.visualTree;
     }
 
-    private void OnDestroy() => _inputs?.Dispose();
+    private void OnDestroy()
+    {
+        _inputs?.Dispose();
+        _game?.Dispose();
+    }
 
     private async void Update()
     {
-        if (_ui == null || _refreshing) return;
+        if (_ui == null) return;
+        // 시간과 로딩 표시는 매 프레임 한다: 커널이 바쁜 동안 아래의 갱신은 그 일을 기다린다 (G494)
+        // 느리게 돌리면 한 프레임이 1밀리초 밑일 수 있어 남은 것을 이어 센다
+        _playbackCarry += Time.deltaTime * 1000f * playbackSpeed;
+        long step = (long)_playbackCarry;
+        _playbackCarry -= step;
+        _board?.Advance(step);
+        _busyFor = _game?.Running != null ? _busyFor + Time.deltaTime : 0f;
+        if (_busy != null) _busy.style.display = _busyFor > 0.2f ? DisplayStyle.Flex : DisplayStyle.None;
+        if (_refreshing) return;
         _refreshing = true;
         try
         {
@@ -355,11 +382,6 @@ public sealed class KesaDemo : MonoBehaviour
             await _ui.RefreshAsync();
             await RefreshBoard();
             await LogChanges();
-            // 느리게 돌리면 한 프레임이 1밀리초 밑일 수 있어 남은 것을 이어 센다
-            _playbackCarry += Time.deltaTime * 1000f * playbackSpeed;
-            long step = (long)_playbackCarry;
-            _playbackCarry -= step;
-            _board?.Advance(step);
         }
         catch (Exception e)
         {

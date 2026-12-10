@@ -62,6 +62,9 @@ namespace Kesa.Engine.Tests.Runtime
             "    at.Terrain.cost = 7\n" +
             "    n = core.debug.crash()\n" +
             "@command(free=True, acts_for=None)\n" +
+            "def OffThread(at: Ref[Tile]):\n" +
+            "    n = core.debug.engine_only()\n" +
+            "@command(free=True, acts_for=None)\n" +
             "def Liar(at: Ref[Tile]):\n" +
             "    n = core.debug.liar()\n" +
             "@command(free=True, acts_for=None)\n" +
@@ -132,6 +135,8 @@ namespace Kesa.Engine.Tests.Runtime
                 _calls.Add("levy " + at);
             });
             core.Pure<long>("def debug.crash() -> int", "", () => throw new InvalidOperationException("no path"));
+            // Unity가 주 스레드 밖에서 내는 예외의 문구
+            core.Pure<long>("def debug.engine_only() -> int", "", () => throw new InvalidOperationException("get_transform can only be called from the main thread."));
             core.Pure("def debug.liar() -> int", "", () => (Value)new StrValue("many"));
             core.Pure("def debug.null() -> list[int]", "", () => (List<long>)null!);
             core.Pure("def debug.ghost() -> Ref[Tile]", "", () => _dead);
@@ -294,6 +299,15 @@ namespace Kesa.Engine.Tests.Runtime
             Assert.That(r.Error.Message, Does.Contain("host function core.debug.crash failed: InvalidOperationException: no path"));
             Assert.That(r.Error.InnerException, Is.InstanceOf<InvalidOperationException>());
             Assert.That(Cost(_a), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void AHostFunctionThatNeedsTheMainThreadIsToldToReadEngineDataAtLoad()
+        {
+            var r = Submit("OffThread", Arg("at", _a));
+            Assert.That(r.Error!.Code, Is.EqualTo(Codes.RunHostFailed));
+            Assert.That(r.Error.Hint, Does.Contain("G497"));
+            Assert.That(Submit("Crash", Arg("at", _a)).Error!.Hint, Does.Contain("G219"));
         }
 
         [TestCase("Liar", "host function core.debug.liar returned str, but its signature says int")]

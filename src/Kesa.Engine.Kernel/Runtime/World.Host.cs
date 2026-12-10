@@ -289,9 +289,14 @@ namespace Kesa.Engine.Runtime
             }
             catch (Exception inner)
             {
+                // 커널 작업 스레드에서 돌면 게임 엔진의 주 스레드 전용 API가 실패한다 (G497)
+                bool mainThread = inner.Message.IndexOf("main thread", StringComparison.OrdinalIgnoreCase) >= 0;
                 throw new ScriptRuntimeException(Codes.RunHostFailed,
                     "host function " + name + " failed: " + inner.GetType().Name + ": " + inner.Message,
-                    "this is a bug in the game's C# code, not in the mod (spec-gaps G219)", inner);
+                    mainThread
+                        ? "host functions may run on the kernel thread (KernelThread), where the game engine's main-thread APIs fail; " +
+                          "read engine data such as terrain or NavMesh once at load and pass it as C# data (spec-gaps G497)"
+                        : "this is a bug in the game's C# code, not in the mod (spec-gaps G219)", inner);
             }
             finally
             {

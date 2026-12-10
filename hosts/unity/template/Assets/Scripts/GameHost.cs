@@ -46,7 +46,10 @@ public sealed class GameHost : MonoBehaviour
             if (d.Severity != Severity.Info) Debug.LogWarning("Kesa mods: " + d);
         foreach (var p in mods.Looks.Problems) Debug.LogWarning("Kesa looks: " + p);
         if (mods.Disabled.Count > 0) throw new InvalidOperationException("mods disabled by errors: " + string.Join(", ", mods.Disabled));
+        // 커널은 작업 스레드에서 돈다: 판 준비는 Game.World로, 그 뒤로는 Game.Host로 (패키지 README "커널 작업 스레드")
         Game = mods.NewMatch(Seed);
         Debug.Log("Kesa: the match is open");
     }
+
+    private void OnDestroy() => Game?.Dispose();
 }

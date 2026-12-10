@@ -28,7 +28,9 @@
 **백본 전환의 세 단계를 마쳤다(G475~G478).** 값은 `World.Store.cs`의 Def 표(`DefTable`)와 곁표(`SideTable`)에 칼럼(`Column`)으로 있고, int·fixed·bool·Ref 칸은 `long` 배열이다. `Value` 클래스는 스크립트 쪽 표현으로 그대로 둔다. 호스트는 `World.Columns.cs`의 `Parts`와 `WriteColumn`으로 묶어 읽고 쓴다. Mono 플레이어와 Burst에서 도는 것은 `hosts/unity/bulk-check`로 확인했다(G478). 키 컴포넌트의 줄은 아직 사전이다(`KeyedRows`의 모양은 밖에 보인다). 저장 구조를 바꿀 때는 전체 테스트의 저장 해시를 전후로 비교한다(`SaveBytes`에 임시 훅, 커밋하지 않음).
 **엔진 작업은 사용자 말로 여기서 멈췄다(2026-11-07, 개선 후보를 정리한 뒤 2026-11-15에 다시 멈추고 게임 쪽으로 감). 아래는 정한 일이 아니라 후보이고, 다시 시작할 때 사용자와 고른다.** Commander에서 나온 개선 후보는 대부분 끝났고(판 갱신 비용, 창구 읽기, `IHostOperator.Problems` G470, `heavy_warning_steps` G471, 수학 함수 G472, 걸음 합계 G473, `e.id` G474, 묶음 API G478, `engine check` 넓히기 G480·G481), 새로 만나는 것은 비워 둔 `docs/engine-improvements.md`에 적는다.
 
-봇 틀의 보완도 끝났다: 시험 두기, 로직 언어 속도의 잔손질, 큰 판 읽기. 점수 도우미는 공식으로 만들지 않고 모양만 `docs/std-ideas.md`에 뒀다(G469). 크기를 따르는 일은 그 양만큼 단계를 센다(G467). 긴 봇 생각이 화면을 막는 것은 호스트가 예산과 부르는 때로 다룬다(G468, Unity README "봇이 생각하는 시간").
+봇 틀의 보완도 끝났다: 시험 두기, 로직 언어 속도의 잔손질, 큰 판 읽기. 점수 도우미는 공식으로 만들지 않고 모양만 `docs/std-ideas.md`에 뒀다(G469). 크기를 따르는 일은 그 양만큼 단계를 센다(G467). 긴 커맨드·틱·봇 생각이 화면을 막는 것은 커널을 작업 스레드 하나에 두어 풀었다(멀티스레딩 1단계, G494~G499): 경계의 `KernelThread`(`src/Kesa.Engine.Bridge/KernelThread.cs`)가 무거운 호출은 작업 스레드로, 읽기는 쉴 때 그 자리에서 돌린다. Unity `NewMatch`는 기본으로 켜고(WebGL은 끔), `Match.World`는 Host를 꺼내기 전 판 준비에만 쓴다. 로딩 표시는 `Match.Running`(Unity README "커널 작업 스레드"). 창 없는 `SmokeTest`·`KesaDemoSetup.Check`는 통과했고 플레이 모드에서 눈으로 본 적은 없다. **Coup는 옮기지 않았다**(`game.Host.World` → `game.World`, `Update`의 `Advance` 위치, engine-improvements에 적음).
+
+**열린 질문 (사용자와 고를 것):** 1) 로직 언어 속도: 호출마다 드는 고정 비용과 실행 중 다시 하는 검사(def 호출 약 196ns, 인자 하나 약 40ns, C#보다 약 39배). 작동 방식 자체를 다시 생각하자는 데서 멈춤. dotnet-trace나 Commander 측정은 제안만 됐다. 2) 멀티스레딩 3단계(`@system`, 한 틱 안의 규칙 병렬)가 되는지 살펴보기를 사용자가 궁금해했다. 2단계(여러 판 병렬)는 지연 캐시(`expr.Compiled`, `site.Cache` 등)를 로드 때로 옮겨야 한다.
 
 ### 확인이 남은 것 (작음)
 
@@ -78,7 +80,7 @@
 
 - 호스트 함수 인자 8개 초과(`HostOverloads.cs`를 16개까지), 호스트 창구의 `choices`.
 - 따옴표 없는 Def 참조(`Resource.Wood`), 비트 연산(G96), S8 `migrate`.
-- 커널을 작업 스레드에 두는 호스트(G468): 묶은 읽기나 밀어 주는 화면 사본, 호스트 함수의 Unity API 금지를 그때 정한다. 시험 판 복사를 저장 나무 없이 바로 복사하기(1만 판 약 80ms, G453 내부).
+- 커널이 바쁜 동안에도 화면이 읽을 수 있는 사본(지금 읽기는 줄을 선다, G498). 시험 판 복사를 저장 나무 없이 바로 복사하기(1만 판 약 80ms, G453 내부).
 
 ## 새 세션에서 시작하는 법
 

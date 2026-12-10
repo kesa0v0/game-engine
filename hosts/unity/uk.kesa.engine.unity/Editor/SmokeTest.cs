@@ -24,20 +24,35 @@ namespace Kesa.Engine.Unity.Editor
     {
         public static void Run()
         {
+            // 커널이 작업 스레드에서 돌아(G499) await가 에디터 프레임에서 이어지므로 막고 기다리면 교착이다: 프레임마다 본다
+            Task check;
             try
             {
-                Check().GetAwaiter().GetResult();
+                check = Check();
             }
             catch (Exception e)
             {
                 Fail(e);
                 return;
             }
-            // 모델은 glTFast가 에디터 프레임을 타고 읽으므로 막고 기다리지 않고 프레임마다 본다
-            var models = CheckModels();
-            var until = DateTime.UtcNow.AddSeconds(60);
+            Task? models = null;
+            var until = DateTime.UtcNow.AddSeconds(120);
             void Poll()
             {
+                if (models == null)
+                {
+                    if (!check.IsCompleted && DateTime.UtcNow < until) return;
+                    if (!check.IsCompleted || check.IsFaulted)
+                    {
+                        EditorApplication.update -= Poll;
+                        Fail(check.IsCompleted ? check.Exception!.GetBaseException() : new TimeoutException("the check did not finish in 120 s"));
+                        return;
+                    }
+                    // 모델은 glTFast가 에디터 프레임을 타고 읽으므로 막고 기다리지 않고 프레임마다 본다
+                    models = CheckModels();
+                    until = DateTime.UtcNow.AddSeconds(60);
+                    return;
+                }
                 if (!models.IsCompleted && DateTime.UtcNow < until) return;
                 EditorApplication.update -= Poll;
                 if (!models.IsCompleted) Fail(new TimeoutException("the model check did not finish in 60 s"));
@@ -77,7 +92,7 @@ namespace Kesa.Engine.Unity.Editor
             var mods = LoadedMods.Load(root, new[] { "ko", "en" }, enabled: new[] { "skirmish" });
             Require(!mods.HasErrors, "mods load without errors: " + string.Join("; ", mods.Diagnostics));
             var game = mods.NewMatch(1);
-            var world = game.Host.World;
+            var world = game.World;
             Require(world.Submit("host", "skirmish.Start", new Dictionary<string, Value>()).Succeeded, "skirmish.Start");
             var red = world.All("Party").Single(p => world.DefOf(p) == "skirmish:Red");
             await game.Host.Seat(red.Value, "alice");

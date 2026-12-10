@@ -17,6 +17,7 @@ Kesa 엔진의 Unity 호스트 (spec-gaps G323·G328·G347). 모드의 UXML 화�
    // 호스트 함수가 있으면 먼저 `HostFunctions`에 등록해 `Load(…, host: host)`로 넘긴다(`host.For("게임모드id").Pure(…)`)
    // mods.Diagnostics·mods.Disabled: 오류가 난 모드는 빠진 채로 온다. 보일지, 멈출지는 게임이 정한다
    var match = mods.NewMatch(seed: 1);   // 새 게임마다 이것만 다시
+   // 판 준비(시작 커맨드 등)는 match.World로 하고 그 뒤로는 match.Host로만 한다(아래 "커널 작업 스레드")
    var session = await match.Host.Open("me");
    var renderer = new UiToolkitRenderer(uiDocument.rootVisualElement, mods.Assets);
    var ui = new UiInterpreter(session, renderer, mods.Format, mods.Assets.LoadText);
@@ -92,9 +93,22 @@ Unity.exe -batchmode -nographics -projectPath <패키지를 manifest에 적은 �
 
 로그에 `KESA SMOKE TEST: OK`가 나오면 skirmish 화면이 Unity의 요소 트리로 맞게 만들어졌고, 창 배치와 런타임 USS(`UssCheck`), 판 위 그림(skirmish `looks/`의 표시가 SpriteRenderer로 칸 자리에, 모르는 그림은 대체 그림)도 맞는 것이다. 에디터가 그 프로젝트를 열고 있으면 잠금 때문에 바로 끝나므로, 프로젝트를 다른 폴더로 복사하고 `manifest.json`의 패키지 경로를 절대 경로로 바꿔 돌린다(USS 확인은 그 프로젝트의 `Assets/KesaUssCheck`에 시트를 잠시 만들었다 지운다).
 
+## 커널 작업 스레드
+
+`NewMatch`는 기본으로 커널을 작업 스레드 하나에서 돌린다(`KernelThread`, G494~G499). 긴 커맨드·틱·봇 생각 동안에도 Unity가 프레임을 그려 로딩을 띄울 수 있다.
+
+- 판을 바꾸거나 오래 걸릴 수 있는 호출(`Deliver`·`Submit`·`Respond`·`Act`·`WorldInput`·`Advance`·`Seat`·`Unseat`·봇 생각·`Save`·`Load`)은 커널 스레드로 간다. 읽기(`Call`·`Changed`·`Check`·`WorldObjects` 등)는 커널이 쉬면 그 자리에서 바로 돌고, 바쁘면 줄을 서서 그 일이 끝난 뒤에 돈다(G498). 낸 순서는 지켜진다.
+- 로딩 표시: `match.Running`이 지금 커널이 도는 호출의 이름이다(쉬면 null). 얼마나 오래인지는 게임의 시계로 재고, 예를 들어 0.2초를 넘으면 띄운다(G496, 데모 `KesaDemo`).
+- 프레임마다 하는 일 중 `board.Advance(밀리초)`와 로딩 표시는 `await`하는 화면 갱신과 따로 둔다(데모의 `Update`). 갱신의 `await` 뒤에 두면 커널이 바쁜 동안 함께 멈춘다.
+- 주 스레드에서 경계 호출을 `.Result`·`GetAwaiter().GetResult()`·`Wait()`로 막고 기다리지 않는다. `await`의 이어 하기가 주 스레드로 돌아와야 해서 교착이다(`SmokeTest`가 이래서 멈췄었다). 편집 모드 확인은 `EditorApplication.update`에서 끝났는지 본다.
+- `match.World`는 `match.Host`를 꺼내기 전의 판 준비에만 쓴다. 꺼낸 뒤에 읽으면 예외다. 미리 받아 둔 `World`를 시작 뒤에 쓰지 않는다(커맨드를 도는 커널 스레드와 겹친다).
+- 호스트 함수는 커널 스레드에서 불린다. Unity 객체·장면·시간·입력을 부르지 않는다. 지형 높이·NavMesh·메시처럼 Unity가 가진 자료가 필요하면 로드 때 주 스레드에서 C# 자료로 꺼내 호스트 함수에 넘긴다(G497). 어기면 Unity가 내는 예외가 `RUN` 오류가 되고 G497 힌트가 붙는다. `Mathf`·`Vector3` 같은 계산은 된다.
+- WebGL(`UNITY_WEBGL`)에서는 C# 스레드가 없어 저절로 꺼진다. 끄려면 `NewMatch(seed, kernelThread: false)`. 판을 버릴 때 `match.Dispose()`가 스레드를 멈춘다.
+- 무거운 읽기(아주 큰 합법 수 나열, 걸음을 많이 쓰는 화면 함수)는 지금처럼 그 프레임에서 돈다.
+
 ## 봇이 생각하는 시간
 
-`BotSeat.Run()`은 판단(`IBotPolicy.Act`)을 부르고, 모드 봇의 `Act`는 생각 한 번을 끝까지 돌린다(G378). 같은 프로세스 호스트는 경계가 비동기여도 부른 스레드에서 바로 끝내므로, `Update()`에서 부르면 그동안 그 프레임이 멈춘다(G468).
+`BotSeat.Run()`은 판단(`IBotPolicy.Act`)을 부르고, 모드 봇의 `Act`는 생각 한 번을 끝까지 돌린다(G378). 커널 작업 스레드가 켜져 있으면(기본) 생각은 커널 스레드에서 돌고 화면은 멈추지 않는다. 끄면(`kernelThread: false`, WebGL) 부른 스레드에서 바로 끝내므로 `Update()`에서 부르면 그동안 그 프레임이 멈춘다(G468). 아래는 끈 경우의 이야기다.
 
 - 생각 한 번은 봇의 단계 예산으로 막힌다(기본은 `engine:Rules`의 `action_step_budget` 1천만, G375). 크기를 따르는 일(`query`, 목록 연산, `with imagine():`의 판 복사)도 그 양만큼 세므로(G467) 예산을 다 써도 데스크톱 Release에서 1만 유닛 판 기준 약 0.25초 안이다. 플러그인 DLL은 Debug 빌드이고 IL2CPP·모바일은 재지 않았다: 더 느리다고 본다.
 - 보통 봇("다 훑고 수 하나 내기")은 1만 유닛 판에서 몇 ms다. 멈춤이 보이는 것은 깊이 읽는 봇(minimax, 시험 판 여러 번)이다.
@@ -102,7 +116,6 @@ Unity.exe -batchmode -nographics -projectPath <패키지를 manifest에 적은 �
   - 봇마다 예산을 낮춘다: `session.Bot(봇, 엔티티, stepBudget: 100_000)`·`LoadBot(바이트, stepBudget)`. 넘은 생각은 버려지므로(수를 내지 않음) 오래 생각하는 봇은 기억에 진행을 두고 부를 때마다 한 걸음씩 간다(모더 안내서 9장).
   - 차례제처럼 기다려도 되는 게임이면 "생각 중" 표시를 먼저 그린 다음 프레임에 `Run()`을 부르고 멈춤을 받아들인다.
   - 한 프레임에 하는 일을 줄인다: 데모처럼 `maxActs: 1`과 부르는 간격(`botDelay`).
-- 커널을 작업 스레드에 두는 호스트(화면이 안 멈춤)는 아직 없다. 경계는 그것도 받게 되어 있다(G327).
 
 ## 데모 프로젝트
 
@@ -116,4 +129,3 @@ Unity.exe -batchmode -nographics -projectPath <패키지를 manifest에 적은 �
 
 - USS의 `@import`, `url()`로 그림이 아닌 파일(폰트 등) 읽기.
 - 인라인 `style` 속성, `Include` 밖의 여러 이벤트, 키보드 입력.
-- 커널을 작업 스레드에 두는 호스트: 긴 봇 생각·틱 동안에도 화면이 돈다(G468, "봇이 생각하는 시간").

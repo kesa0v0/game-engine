@@ -108,7 +108,21 @@ namespace Kesa.Engine.Unity
 
         private static readonly string[] HostExtensions = { ".look.xml", ".space.xml", ".view.xml", InputLibrary.Extension };
 
-        /// <summary>이 모드로 새 판을 연다. 모드를 다시 읽지 않는다.</summary>
-        public Match NewMatch(int seed) => new Match(this, new LocalHost(_content, new World(_content, seed: seed)));
+#if UNITY_WEBGL
+        // WebGL에는 C# 스레드가 없다
+        private const bool KernelThreadByDefault = false;
+#else
+        private const bool KernelThreadByDefault = true;
+#endif
+
+        /// <summary>
+        /// 이 모드로 새 판을 연다. 모드를 다시 읽지 않는다. 커널은 기본으로 작업 스레드에서 돈다(WebGL 빼고, G499): 긴 커맨드·틱·봇 생각
+        /// 동안에도 화면이 돈다. 호스트 함수는 그 스레드에서 불리므로 Unity 객체를 만지지 않는다(G497).
+        /// </summary>
+        public Match NewMatch(int seed, bool kernelThread = KernelThreadByDefault)
+        {
+            var world = new World(_content, seed: seed);
+            return new Match(this, world, new LocalHost(_content, world), kernelThread);
+        }
     }
 }
