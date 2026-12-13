@@ -104,18 +104,9 @@ namespace Kesa.Engine.Script
             }
             var items = new List<DictItem>(a.Items.Count + b.Items.Count);
             items.AddRange(a.Items);
-            int leftCount = items.Count;
             foreach (var item in b.Items)
             {
-                int at = -1;
-                for (int i = 0; i < leftCount; i++)
-                {
-                    if (ValuesEqual(items[i].Key, item.Key))
-                    {
-                        at = i;
-                        break;
-                    }
-                }
+                int at = DictIndex.Find(a, item.Key); // 왼쪽 키의 자리는 items에서도 같다
                 if (at < 0) items.Add(item);
                 else items[at] = new DictItem(items[at].Key, item.Value, items[at].Span);
             }
@@ -303,9 +294,8 @@ namespace Kesa.Engine.Script
 
         public static Value? FindKey(DictValue dict, Value key)
         {
-            foreach (var item in dict.Items)
-                if (ValuesEqual(item.Key, key)) return item.Value;
-            return null;
+            int at = DictIndex.Find(dict, key);
+            return at < 0 ? null : dict.Items[at].Value;
         }
 
         public static bool Contains(Value container, Value item)

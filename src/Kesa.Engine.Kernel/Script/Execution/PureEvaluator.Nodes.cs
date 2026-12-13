@@ -281,16 +281,16 @@ namespace Kesa.Engine.Script
                 {
                     s.Tick();
                     var items = new List<DictItem>(_keys.Length);
-                    var result = new DictValue(items);
+                    var keys = new DictIndex.Builder(items);
                     for (int i = 0; i < _keys.Length; i++)
                     {
                         var key = _keys[i].Eval(s, f);
                         if (!(key is StrValue) && !(key is IntValue))
                             throw s.Fail(Codes.RunScript, "dict keys must be str or int, not " + key.KindName);
-                        if (PureOps.FindKey(result, key) != null) throw s.Fail(Codes.RunScript, "duplicate dict key");
-                        items.Add(new DictItem(key, _values[i].Eval(s, f), _site.Entries[i].Key.Span));
+                        if (keys.Find(key) >= 0) throw s.Fail(Codes.RunScript, "duplicate dict key");
+                        keys.Add(new DictItem(key, _values[i].Eval(s, f), _site.Entries[i].Key.Span));
                     }
-                    return result;
+                    return new DictValue(items);
                 }
                 catch (ScriptRuntimeException e) when (s.Annotate(e, Span))
                 {
@@ -646,6 +646,7 @@ namespace Kesa.Engine.Script
                 public Mode Mode;
                 public List<Value>? Items;
                 public List<DictItem>? Entries;
+                public DictIndex.Builder? Keys;
                 public bool StopOn;
                 public bool Stopped;
             }
@@ -658,7 +659,7 @@ namespace Kesa.Engine.Script
                     if (_site.Kind == ComprehensionKind.Dict)
                     {
                         var entries = new List<DictItem>();
-                        Walk(s, f, new Sink { Mode = Mode.Dict, Entries = entries });
+                        Walk(s, f, new Sink { Mode = Mode.Dict, Entries = entries, Keys = new DictIndex.Builder(entries) });
                         return new DictValue(entries);
                     }
                     var items = new List<Value>();
@@ -746,9 +747,9 @@ namespace Kesa.Engine.Script
                             throw s.Fail(Codes.RunScript, "dict keys must be str or int, not " + key.KindName);
                         var value = _value!.Eval(s, scope);
                         var entries = sink.Entries!;
-                        int at = entries.FindIndex(e => PureOps.ValuesEqual(e.Key, key));
+                        int at = sink.Keys!.Find(key);
                         if (at >= 0) entries[at] = new DictItem(entries[at].Key, value, entries[at].Span);
-                        else entries.Add(new DictItem(key, value, _site.Element.Span));
+                        else sink.Keys.Add(new DictItem(key, value, _site.Element.Span));
                         return true;
                     default:
                         if (PureOps.Truthy(_element.Eval(s, scope)) != sink.StopOn) return true;
