@@ -10,7 +10,36 @@ namespace Kesa.Engine.Script
     {
         // ---- 식: 우선순위 낮은 것부터 ----
 
+        /// <summary>
+        /// 식이 겹치는 깊이의 한도 (G501): 괄호·단항·연산자 사슬을 하나씩 센다. 읽기·검사·실행이 모두 재귀라 넘으면 스택이 넘쳐
+        /// 프로세스가 죽는다(잡을 수 없음). 1MB 스택에서 괄호 약 300겹에 죽었다.
+        /// </summary>
+        internal const int MaxNesting = 100;
+
+        private int _nesting;
+
+        /// <summary>한 겹 들어간다. 한도를 넘으면 읽기 오류다. 부른 쪽이 <c>_nesting</c>을 되돌린다.</summary>
+        private void Deeper()
+        {
+            if (++_nesting > MaxNesting)
+                throw Fail("the expression is nested more than " + MaxNesting + " levels deep; split it with local variables (spec-gaps G501)", Cur.Span);
+        }
+
         private Expr ParseExpression()
+        {
+            int depth = _nesting;
+            try
+            {
+                Deeper();
+                return ParseExpressionInner();
+            }
+            finally
+            {
+                _nesting = depth;
+            }
+        }
+
+        private Expr ParseExpressionInner()
         {
             if (Cur.IsName("lambda"))
             {
@@ -56,24 +85,42 @@ namespace Kesa.Engine.Script
 
         private Expr ParseOr()
         {
-            var left = ParseAnd();
-            while (Cur.IsName("or"))
+            int depth = _nesting;
+            try
             {
-                var op = Advance();
-                left = new BinaryExpr("or", left, ParseAnd(), op.Span);
+                var left = ParseAnd();
+                while (Cur.IsName("or"))
+                {
+                    var op = Advance();
+                    Deeper(); // 사슬은 왼쪽으로 한 겹씩 깊어진다
+                    left = new BinaryExpr("or", left, ParseAnd(), op.Span);
+                }
+                return left;
             }
-            return left;
+            finally
+            {
+                _nesting = depth;
+            }
         }
 
         private Expr ParseAnd()
         {
-            var left = ParseNot();
-            while (Cur.IsName("and"))
+            int depth = _nesting;
+            try
             {
-                var op = Advance();
-                left = new BinaryExpr("and", left, ParseNot(), op.Span);
+                var left = ParseNot();
+                while (Cur.IsName("and"))
+                {
+                    var op = Advance();
+                    Deeper();
+                    left = new BinaryExpr("and", left, ParseNot(), op.Span);
+                }
+                return left;
             }
-            return left;
+            finally
+            {
+                _nesting = depth;
+            }
         }
 
         private Expr ParseNot()
@@ -81,7 +128,16 @@ namespace Kesa.Engine.Script
             if (Cur.IsName("not"))
             {
                 var op = Advance();
-                return new UnaryExpr("not", ParseNot(), op.Span);
+                int depth = _nesting;
+                try
+                {
+                    Deeper();
+                    return new UnaryExpr("not", ParseNot(), op.Span);
+                }
+                finally
+                {
+                    _nesting = depth;
+                }
             }
             return ParseComparison();
         }
@@ -155,13 +211,22 @@ namespace Kesa.Engine.Script
 
         private Expr ParseLeftAssoc(Func<Expr> next, params string[] ops)
         {
-            var left = next();
-            while (Cur.Kind == TokenKind.Op && Array.IndexOf(ops, Cur.Text) >= 0)
+            int depth = _nesting;
+            try
             {
-                var op = Advance();
-                left = new BinaryExpr(op.Text, left, next(), op.Span);
+                var left = next();
+                while (Cur.Kind == TokenKind.Op && Array.IndexOf(ops, Cur.Text) >= 0)
+                {
+                    var op = Advance();
+                    Deeper();
+                    left = new BinaryExpr(op.Text, left, next(), op.Span);
+                }
+                return left;
             }
-            return left;
+            finally
+            {
+                _nesting = depth;
+            }
         }
 
         private Expr ParseFactor()
@@ -169,7 +234,16 @@ namespace Kesa.Engine.Script
             if (Cur.IsOp("-") || Cur.IsOp("+") || Cur.IsOp("~"))
             {
                 var op = Advance();
-                return new UnaryExpr(op.Text, ParseFactor(), op.Span);
+                int depth = _nesting;
+                try
+                {
+                    Deeper(); // 2 ** 2 ** ...도 여기로 다시 들어온다
+                    return new UnaryExpr(op.Text, ParseFactor(), op.Span);
+                }
+                finally
+                {
+                    _nesting = depth;
+                }
             }
             return ParsePower();
         }
@@ -180,16 +254,39 @@ namespace Kesa.Engine.Script
             if (Cur.IsOp("**"))
             {
                 var op = Advance();
-                return new BinaryExpr("**", left, ParseFactor(), op.Span);
+                int depth = _nesting;
+                try
+                {
+                    Deeper();
+                    return new BinaryExpr("**", left, ParseFactor(), op.Span);
+                }
+                finally
+                {
+                    _nesting = depth;
+                }
             }
             return left;
         }
 
         private Expr ParsePostfix()
         {
+            int depth = _nesting;
+            try
+            {
+                return ParsePostfixChain();
+            }
+            finally
+            {
+                _nesting = depth;
+            }
+        }
+
+        private Expr ParsePostfixChain()
+        {
             var expr = ParseAtom();
             while (true)
             {
+                if (Cur.IsOp("(") || Cur.IsOp(".") || Cur.IsOp("[")) Deeper();
                 if (Cur.IsOp("("))
                 {
                     var open = Advance();

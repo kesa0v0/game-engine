@@ -15,6 +15,29 @@ namespace Kesa.Engine.Tests.Script
             return (module, bag.ToSortedList());
         }
 
+        [TestCase("(", ")")]
+        [TestCase("[", "]")]
+        [TestCase("-", "")]
+        [TestCase("not ", "")]
+        [TestCase("f(", ")")]
+        public void ADeeplyNestedExpressionIsAReadErrorNotACrash(string open, string close)
+        {
+            string deep = string.Concat(Enumerable.Repeat(open, 5000)) + "1" + string.Concat(Enumerable.Repeat(close, 5000));
+            var (_, diags) = Parse("x = " + deep + "\ny = 2\n");
+            Assert.That(diags.Select(d => d.Code), Is.EqualTo(new[] { Codes.ParSyntax }));
+            Assert.That(diags[0].Message, Does.Contain("nested more than " + Parser.MaxNesting));
+        }
+
+        [Test]
+        public void ALongOperatorChainCountsAsNesting()
+        {
+            var (_, tooLong) = Parse("x = 1" + string.Concat(Enumerable.Repeat(" + 1", 3000)) + "\n");
+            Assert.That(tooLong.Single().Message, Does.Contain("nested more than"));
+            var (_, fine) = Parse("x = 1" + string.Concat(Enumerable.Repeat(" + 1", Parser.MaxNesting - 10)) + "\ny = " +
+                                  string.Concat(Enumerable.Repeat("(", Parser.MaxNesting - 10)) + "1" + string.Concat(Enumerable.Repeat(")", Parser.MaxNesting - 10)) + "\n");
+            Assert.That(fine, Is.Empty);
+        }
+
         [Test]
         public void DefinitionCallWithKeywords()
         {
