@@ -77,6 +77,15 @@ namespace Kesa.Engine.Ui.Tests
         }
 
         [Test]
+        public void AnUnclosedQuoteEndsAtTheLineAndTheNextRulesAreStillRead()
+        {
+            var result = UssReader.Read("ui/card.uss", ".a {\n  -unity-font-definition: \"x;\n}\n.b { color: red; }\n");
+            Assert.That(result.Problems, Is.Not.Empty);
+            Assert.That(result.Sheet.Rules.Count, Is.EqualTo(2), string.Join("\n", result.Problems));
+            Assert.That(result.Sheet.Rules[1].Declarations.Single().Name, Is.EqualTo("color"));
+        }
+
+        [Test]
         public void CustomVariablesAreNotCheckedAgainstTheList()
         {
             Ok(".a { --anything-goes: 3; }");

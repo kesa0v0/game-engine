@@ -149,7 +149,8 @@ namespace Kesa.Engine.Ui
                     if (quote != '\0')
                     {
                         if (c == '\\') { i++; continue; }
-                        if (c == quote) quote = '\0';
+                        // 닫히지 않은 글은 줄 끝에서 끝난다 (주석 지우기와 같이): 뒤의 규칙을 삼키지 않는다
+                        if (c == quote || c == '\n') quote = '\0';
                     }
                     else if (c == '"' || c == '\'') quote = c;
                     else if (c == stop || (stop == '}' && c == '{'))
@@ -456,8 +457,13 @@ namespace Kesa.Engine.Ui
                     if (c == '\n') line++;
                     if (quote != '\0')
                     {
-                        if (c == '\\') { i++; continue; }
-                        if (c == quote) quote = '\0';
+                        if (c == '\\')
+                        {
+                            if (i + 1 < text.Length && text[i + 1] == '\n') line++;
+                            i++;
+                            continue;
+                        }
+                        if (c == quote || c == '\n') quote = '\0';
                         continue;
                     }
                     if (c == '"' || c == '\'') quote = c;
