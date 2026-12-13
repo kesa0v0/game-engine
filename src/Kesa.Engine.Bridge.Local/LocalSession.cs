@@ -398,7 +398,7 @@ namespace Kesa.Engine.Bridge.Local
             foreach (var type in _host.Loaded.Schema.Types)
             {
                 foreach (var id in view.All(type.Name))
-                    listed.Add(new BridgeListed(new BridgeEntity(id.Value, view.DefOf(id)), World.Version(id), HasDerived(view, id)));
+                    listed.Add(new BridgeListed(new BridgeEntity(id.Value, view.DefOf(id)), World.Version(id), Unstamped(view, id)));
             }
             return Done<IReadOnlyList<BridgeListed>>(listed);
         }
@@ -423,6 +423,27 @@ namespace Kesa.Engine.Bridge.Local
             }
             return Done<IReadOnlyList<BridgeComponent>?>(components);
         }
+
+        /// <summary>
+        /// 도장이 바뀜을 다 담지 못하는 엔티티 (G251): 남의 엔티티를 읽는 <c>derived</c> 칸이 있거나, 보기 규칙이 걸린 컴포넌트가 붙어
+        /// 보는 쪽이 바뀌면 보이는 컴포넌트가 달라진다(규칙이 읽는 엔티티의 도장만 바뀐다).
+        /// </summary>
+        private bool Unstamped(WorldView view, EntityId id)
+        {
+            if (HasDerived(view, id)) return true;
+            if (_ruledComponents == null)
+            {
+                var ruled = new List<string>();
+                foreach (var rule in _host.Loaded.ViewRules)
+                    if (_host.Loaded.Schema.Components.Any(c => c.Name == rule.Target) && !ruled.Contains(rule.Target)) ruled.Add(rule.Target);
+                _ruledComponents = ruled;
+            }
+            foreach (var name in _ruledComponents)
+                if (World.Has(id, name)) return true;
+            return false;
+        }
+
+        private List<string>? _ruledComponents;
 
         private bool HasDerived(WorldView view, EntityId id)
         {

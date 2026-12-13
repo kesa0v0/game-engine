@@ -457,7 +457,7 @@ namespace Kesa.Engine.Bridge
 
         public BridgeEntity Entity { get; }
         public long Version { get; }
-        /// <summary>남의 엔티티를 읽는 <c>derived</c> 칸이 있어 도장이 바뀜을 다 담지 못한다 (G251).</summary>
+        /// <summary>남의 엔티티를 읽는 <c>derived</c> 칸이나 보기 규칙이 걸린 컴포넌트가 있어 도장이 바뀜을 다 담지 못한다 (G251).</summary>
         public bool Volatile { get; }
     }
 
