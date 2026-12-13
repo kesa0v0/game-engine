@@ -104,6 +104,9 @@ namespace Kesa.Engine.Script
         public DictValue(IReadOnlyList<DictItem> items) => Items = items;
         public IReadOnlyList<DictItem> Items { get; }
         public override string KindName => "dict";
+
+        /// <summary>처음 찾을 때 만드는 키 색인 (<see cref="DictIndex"/>).</summary>
+        internal DictIndex? Index;
     }
 
     /// <summary>
