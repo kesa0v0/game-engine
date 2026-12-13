@@ -321,9 +321,12 @@ namespace Kesa.Engine.Script
                     if (item is StrValue sub) return s.Value.IndexOf(sub.Value, StringComparison.Ordinal) >= 0;
                     throw TypeError("'in <str>' needs a str on the left, not " + item.KindName);
                 case RangeValue range:
-                    if (!(item is IntValue n)) return false;
+                    long n;
+                    if (item is IntValue i) n = i.Value;
+                    else if (item is FixedValue f && f.Value.Raw % Fixed.Scale == 0) n = f.Value.Raw / Fixed.Scale; // 2.0 == 2와 같이
+                    else return false;
                     // 큰 정수로 센다: long으로는 long.MinValue % -1 같은 경우가 .NET 예외를 낸다
-                    var diff = new BigInteger(n.Value) - range.Start;
+                    var diff = new BigInteger(n) - range.Start;
                     if (!(diff % range.Step).IsZero) return false;
                     var index = diff / range.Step;
                     return index >= 0 && index < range.Count;

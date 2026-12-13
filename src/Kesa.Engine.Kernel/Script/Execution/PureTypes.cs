@@ -193,7 +193,8 @@ namespace Kesa.Engine.Script
         public long Step { get; }
         public long Count { get; }
 
-        public long At(long index) => checked(Start + index * Step);
+        // 원소는 늘 long 안에 있으므로 중간값이 넘쳐도 감싸는 산술의 끝값이 맞다
+        public long At(long index) => unchecked(Start + index * Step);
 
         public override string KindName => "range";
     }
