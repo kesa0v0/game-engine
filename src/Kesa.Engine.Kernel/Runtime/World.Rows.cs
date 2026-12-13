@@ -150,11 +150,13 @@ namespace Kesa.Engine.Runtime
             Stamp(id.Value, componentName);
             keyedRows.Put(key, record);
             Journal(() => keyedRows.Remove(key));
+            bool newHolder = false;
             if (key.IsEntity)
             {
                 if (!_keyHolders.TryGetValue(key.EntityKey, out var holders))
                     _keyHolders.Add(key.EntityKey, holders = new SortedSet<long>());
-                if (holders.Add(id.Value)) Journal(() => holders.Remove(id.Value));
+                newHolder = holders.Add(id.Value);
+                if (newHolder) Journal(() => holders.Remove(id.Value));
             }
             if (values.Pending.Count == 0) return;
             try
@@ -164,7 +166,8 @@ namespace Kesa.Engine.Runtime
             catch
             {
                 entity.RowsNamed(componentName).Remove(key);
-                if (key.IsEntity && _keyHolders.TryGetValue(key.EntityKey, out var held))
+                // 같은 키의 다른 줄이 이미 보유자로 올렸으면 그대로 둔다
+                if (newHolder && _keyHolders.TryGetValue(key.EntityKey, out var held))
                 {
                     held.Remove(id.Value);
                     if (held.Count == 0) _keyHolders.Remove(key.EntityKey);

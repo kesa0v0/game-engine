@@ -251,6 +251,7 @@ namespace Kesa.Engine.Runtime
                         Stamp(holder, pair.Key);
                         rows.ByEntity.Remove(id.Value);
                         Journal(() => rows.ByEntity.Add(id.Value, row));
+                        DropContributionsTo(holder, ComponentNamed(pair.Key), RowKey.Entity(id));
                     }
                 }
                 _keyHolders.Remove(id.Value);
