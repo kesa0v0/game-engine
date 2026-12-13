@@ -1,6 +1,6 @@
 # 인계 메모
 
-마지막 갱신: 2026-11-15. 브랜치 `spec-v0.5-scaffold`, 테스트 3164개 통과(커널 2604, CLI 90, 콘솔 호스트 114, 번역 65, 경계 94, UI 190, 결정 도구 7). 이 문서는 지금 상태와 다음 할 일만 둔다. 지난 기록은 커밋 메시지, 결정은 `docs/decisions/`(조회법은 CLAUDE.md "결정 기록")다.
+마지막 갱신: 2026-12-13. 브랜치 `spec-v0.5-scaffold`, 테스트 3175개 통과(커널 2605, CLI 90, 콘솔 호스트 114, 번역 65, 경계 104, UI 190, 결정 도구 7). 이 문서는 지금 상태와 다음 할 일만 둔다. 지난 기록은 커밋 메시지, 결정은 `docs/decisions/`(조회법은 CLAUDE.md "결정 기록")다.
 
 ## 상태
 
@@ -30,11 +30,11 @@
 
 봇 틀의 보완도 끝났다: 시험 두기, 로직 언어 속도의 잔손질, 큰 판 읽기. 점수 도우미는 공식으로 만들지 않고 모양만 `docs/std-ideas.md`에 뒀다(G469). 크기를 따르는 일은 그 양만큼 단계를 센다(G467). 긴 커맨드·틱·봇 생각이 화면을 막는 것은 커널을 작업 스레드 하나에 두어 풀었다(멀티스레딩 1단계, G494~G499): 경계의 `KernelThread`(`src/Kesa.Engine.Bridge/KernelThread.cs`)가 무거운 호출은 작업 스레드로, 읽기는 쉴 때 그 자리에서 돌린다. Unity `NewMatch`는 기본으로 켜고(WebGL은 끔), `Match.World`는 Host를 꺼내기 전 판 준비에만 쓴다. 로딩 표시는 `Match.Running`(Unity README "커널 작업 스레드"). 창 없는 `SmokeTest`·`KesaDemoSetup.Check`는 통과했고 플레이 모드에서 눈으로 본 적은 없다. **Coup는 옮기지 않았다**(`game.Host.World` → `game.World`, `Update`의 `Advance` 위치, engine-improvements에 적음).
 
-**먼저 고칠 버그 (재현됨, 방향 고르기에서 멈춤):** 같은 콘텐츠로 만든 판들이 함수의 지연 캐시(`FrameLayout._code`·`_children`, `FunctionDef.Layout`, `FreeNode`의 세 칸 등)를 나눠 쓰는데 잠금이 없다. G499로 판마다 커널 스레드가 생겨 `NewMatch` 두 판이 동시에 돌면 터진다. 재현: `tests/Kesa.Engine.Bridge.Tests/SharedContentRaceProbe.cs`(Explicit, 8스레드 150회에 1200번 중 1002번 실패, 1스레드는 통과). 제안한 길: A 채우는 곳만 스레드 안전하게(추천) / B 로드 때 모두 채우기 / C 같은 LoadedMods의 판이 커널 스레드 하나를 같이 씀.
+같은 콘텐츠로 만든 판들은 서로 다른 스레드에서 동시에 돌 수 있다(G500): AST·칸 배치의 지연 캐시는 다 만든 객체만 내놓고(`SharedCache`), 객체로 찾는 표는 `SharedMap`이다. 새 지연 캐시를 AST나 콘텐츠 객체에 둘 때는 이 둘을 쓴다. 시험 `SharedContentThreadTests`.
 
-**3단계 조사 결과:** 엔티티마다 부르는 병렬에는 캐시를 로드 때로, 실행 상태(걸음·깊이·읽기 기록·순환 감지 등 약 15곳)를 스레드마다, 틱 시작 판 읽기와 모아 쓰기(루프 안 앞 유닛의 쓰기가 안 보이게 되는 뜻 변화), 호출마다 난수(G182 변경), 안에서 `ask`·`wait`·`imagine` 금지가 필요하다. 더 싼 길: 순수 함수 안의 목록 만들기(Coup `fronts`의 `[targets(u, lens) for u in crew]`)만 나눠 돌리기(앞의 두 가지만 필요, 효과는 재지 않음). 추천은 `@system`은 미루고 Coup에서 재 본 뒤 판단.
+**3단계 조사 결과:** 엔티티마다 부르는 병렬에는 캐시의 스레드 안전(G500에서 됨), 실행 상태(걸음·깊이·읽기 기록·순환 감지 등 약 15곳)를 스레드마다, 틱 시작 판 읽기와 모아 쓰기(루프 안 앞 유닛의 쓰기가 안 보이게 되는 뜻 변화), 호출마다 난수(G182 변경), 안에서 `ask`·`wait`·`imagine` 금지가 필요하다. 더 싼 길: 순수 함수 안의 목록 만들기(Coup `fronts`의 `[targets(u, lens) for u in crew]`)만 나눠 돌리기(앞의 두 가지만 필요, 효과는 재지 않음). 추천은 `@system`은 미루고 Coup에서 재 본 뒤 판단.
 
-**열린 질문 (사용자와 고를 것):** 1) 로직 언어 속도: 호출마다 드는 고정 비용과 실행 중 다시 하는 검사(def 호출 약 196ns, 인자 하나 약 40ns, C#보다 약 39배). 작동 방식 자체를 다시 생각하자는 데서 멈춤. dotnet-trace나 Commander 측정은 제안만 됐다. 2) 멀티스레딩 3단계(`@system`, 한 틱 안의 규칙 병렬)가 되는지 살펴보기를 사용자가 궁금해했다. 2단계(여러 판 병렬)는 지연 캐시(`expr.Compiled`, `site.Cache` 등)를 로드 때로 옮겨야 한다.
+**열린 질문 (사용자와 고를 것):** 1) 로직 언어 속도: 호출마다 드는 고정 비용과 실행 중 다시 하는 검사(def 호출 약 196ns, 인자 하나 약 40ns, C#보다 약 39배). 작동 방식 자체를 다시 생각하자는 데서 멈춤. dotnet-trace나 Commander 측정은 제안만 됐다. 2) 멀티스레딩 3단계(`@system`, 한 틱 안의 규칙 병렬)가 되는지 살펴보기를 사용자가 궁금해했다. 2단계(여러 판 병렬)는 G500으로 같은 콘텐츠의 판들이 함께 돌 수 있게 됐다.
 
 ### 확인이 남은 것 (작음)
 
@@ -88,6 +88,6 @@
 
 ## 새 세션에서 시작하는 법
 
-1. `git pull` 후 루트에서 `dotnet build`와 `dotnet test`로 3164개 통과를 확인한다. 클라우드 세션에서 .NET 9 SDK가 없으면 `apt-get install -y dotnet-sdk-10.0`으로 깔고 `cd /tmp && DOTNET_ROLL_FORWARD=Major dotnet test /home/user/game-engine/Kesa.Engine.slnx`로 돌린다. Unity 쪽 코드는 `dotnet test`에 안 들어간다.
+1. `git pull` 후 루트에서 `dotnet build`와 `dotnet test`로 3175개 통과를 확인한다. 클라우드 세션에서 .NET 9 SDK가 없으면 `apt-get install -y dotnet-sdk-10.0`으로 깔고 `cd /tmp && DOTNET_ROLL_FORWARD=Major dotnet test /home/user/game-engine/Kesa.Engine.slnx`로 돌린다. Unity 쪽 코드는 `dotnet test`에 안 들어간다.
 2. `CLAUDE.md`와 이 문서를 읽는다. 필요한 `docs/spine-spec.md` 절과 결정(`list --tag …`·`show 번호`)만 본다. 판 위 그림은 `src/Kesa.Engine.Ui/Look*.cs`, UI 해석은 `UiInterpreter*.cs`, 커널 쪽 월드 표시는 `Runtime/World.Look.cs`·`World.Fx.cs`다.
 3. 위 "다음 할 일"의 후보와 `docs/engine-improvements.md`에 새로 적힌 것을 보고 사용자와 정한다. 작업 방식(한국어, 허락 질문으로 멈추지 않기, push는 사용자가 말할 때만 등)은 CLAUDE.md에 있다.

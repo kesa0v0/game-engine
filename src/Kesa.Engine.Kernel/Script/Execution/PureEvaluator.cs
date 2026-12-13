@@ -315,10 +315,10 @@ namespace Kesa.Engine.Script
         /// <c>def</c>의 지역 변수 칸 배치. AST에만 기대므로 함수 정의에 한 번 둔다: 같은 콘텐츠를 쓰는 여러 월드가 같은 배치와 실행 노드를 나눠 쓴다.
         /// </summary>
         internal static FrameLayout LayoutOf(FunctionDef def) =>
-            (FrameLayout)(def.Layout ??= new FrameLayout(FunctionLocals.Of(def)));
+            (FrameLayout)(def.Layout ?? SharedCache.Fill(ref def.Layout, new FrameLayout(FunctionLocals.Of(def))));
 
         /// <summary>붙잡은 이름 공간 없이 불린 람다의 칸 배치 (매개변수만).</summary>
         internal static FrameLayout BareLambdaLayout(LambdaExpr lambda) =>
-            (FrameLayout)(lambda.Layout ??= new FrameLayout(FunctionLocals.Parameters(lambda.Parameters)));
+            (FrameLayout)(lambda.Layout ?? SharedCache.Fill(ref lambda.Layout, new FrameLayout(FunctionLocals.Parameters(lambda.Parameters))));
     }
 }

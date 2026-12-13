@@ -13,9 +13,9 @@ using NUnit.Framework;
 
 namespace Kesa.Engine.Bridge.Tests
 {
-    public class SharedContentRaceProbe
+    public class SharedContentThreadTests
     {
-        [Test, Explicit("재현용: 같은 콘텐츠의 지연 캐시 경쟁, 고치면 Explicit을 뗀다 (handoff)")]
+        [Test] // 같은 콘텐츠의 지연 캐시를 여러 스레드가 채운다 (G500)
         public void TwoWorldsOfOneContentOnTwoThreads()
         {
             string root = Path.Combine(Path.GetTempPath(), "kesa-race-probe", Environment.ProcessId.ToString());

@@ -40,7 +40,7 @@ namespace Kesa.Engine.Script
             {
                 if (stmt.Compiled is CompiledStmt site && ReferenceEquals(site.Layout, layout)) return site.Node;
                 var node = Build(stmt, layout);
-                stmt.Compiled = new CompiledStmt(layout, node);
+                SharedCache.Publish(ref stmt.Compiled, new CompiledStmt(layout, node));
                 return node;
             }
 
@@ -49,9 +49,8 @@ namespace Kesa.Engine.Script
             {
                 if (layout.TryCode(body, out var known)) return (StmtNode[])known;
                 var code = new StmtNode[body.Count];
-                layout.SetCode(body, code); // 채우기 전에 등록한다: 몸체가 자기를 다시 찾지는 않지만 순서를 단순하게
                 for (int i = 0; i < code.Length; i++) code[i] = For(body[i], layout);
-                return code;
+                return (StmtNode[])layout.ShareCode(body, code); // 다 채운 뒤에 내놓는다: 다른 스레드가 빈칸을 보지 않게 (G500)
             }
 
             private static StmtNode Build(Stmt stmt, FrameLayout layout)

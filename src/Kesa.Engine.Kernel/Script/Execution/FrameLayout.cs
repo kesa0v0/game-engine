@@ -15,7 +15,7 @@ namespace Kesa.Engine.Script
     {
         private readonly List<string> _names;
         private readonly Dictionary<string, int> _index;
-        private Dictionary<object, FrameLayout>? _children;
+        private SharedMap<FrameLayout>? _children;
 
         private FrameLayout(List<string> names, bool open)
         {
@@ -67,16 +67,16 @@ namespace Kesa.Engine.Script
         /// <summary>
         /// 함수(<c>def</c>나 람다)의 배치면 매개변수마다(선언 순) 칸 번호. 부를 때 인자를 이름을 찾지 않고 곧장 넣는다 (G226 ④, 호출 규약).
         /// </summary>
-        public int[]? ParameterSlots { get; private set; }
+        private int[]? _parameterSlots;
 
         /// <summary>이 배치를 함수 배치로 쓴다: 매개변수의 칸 번호를 한 번 정해 둔다.</summary>
         public int[] SlotsOf(IReadOnlyList<Parameter> parameters)
         {
-            if (ParameterSlots != null) return ParameterSlots;
+            var known = _parameterSlots;
+            if (known != null) return known;
             var slots = new int[parameters.Count];
             for (int i = 0; i < slots.Length; i++) slots[i] = SlotOf(parameters[i].Name);
-            ParameterSlots = slots;
-            return slots;
+            return SharedCache.Fill(ref _parameterSlots, slots);
         }
 
         /// <summary>
@@ -84,27 +84,31 @@ namespace Kesa.Engine.Script
         /// </summary>
         public int[]? ParentSlots { get; private set; }
 
-        private Dictionary<object, object>? _code;
+        private SharedMap<object>? _code;
 
         /// <summary>이 배치에서 풀어 둔 문장 목록의 실행 노드 (목록 객체로 찾는다, G226).</summary>
         public bool TryCode(object body, out object code)
         {
-            if (_code != null && _code.TryGetValue(body, out code!)) return true;
+            var map = _code;
+            if (map != null) return map.TryGet(body, out code);
             code = null!;
             return false;
         }
 
-        public void SetCode(object body, object code) => (_code ??= new Dictionary<object, object>())[body] = code;
+        /// <summary>다 만든 실행 노드를 등록한다. 다른 스레드가 먼저 등록했으면 그것을 돌려준다.</summary>
+        public object ShareCode(object body, object code) =>
+            (_code ?? SharedCache.Fill(ref _code, new SharedMap<object>())).GetOrAdd(body, () => code);
 
         /// <summary>
         /// 이 배치가 <c>def</c>의 배치면 그 본문의 실행 노드 (부르기마다 목록으로 찾지 않는다). 배치는 함수마다 하나다.
         /// </summary>
-        public object? FunctionCode { get; set; }
+        public object? FunctionCode;
 
         /// <summary>이미 만든 자식 배치 (이름 목록을 만들지 않고 찾는다).</summary>
         public bool TryChild(object site, out FrameLayout child)
         {
-            if (_children != null && _children.TryGetValue(site, out child!)) return true;
+            var map = _children;
+            if (map != null) return map.TryGet(site, out child);
             child = null!;
             return false;
         }
@@ -116,15 +120,16 @@ namespace Kesa.Engine.Script
         public FrameLayout Child(object site, IReadOnlyList<string> extra)
         {
             if (TryChild(site, out var known)) return known;
-            _children ??= new Dictionary<object, FrameLayout>(); // AST 노드는 같음을 덮어쓰지 않는다: 객체로 찾는다
-            var names = new List<string>(_names);
-            names.AddRange(extra);
-            var child = new FrameLayout(names);
-            var map = new int[_names.Count];
-            for (int i = 0; i < map.Length; i++) map[i] = child.SlotOf(_names[i]);
-            child.ParentSlots = map;
-            _children.Add(site, child);
-            return child;
+            return (_children ?? SharedCache.Fill(ref _children, new SharedMap<FrameLayout>())).GetOrAdd(site, () =>
+            {
+                var names = new List<string>(_names);
+                names.AddRange(extra);
+                var child = new FrameLayout(names);
+                var map = new int[_names.Count];
+                for (int i = 0; i < map.Length; i++) map[i] = child.SlotOf(_names[i]);
+                child.ParentSlots = map;
+                return child;
+            });
         }
     }
 }

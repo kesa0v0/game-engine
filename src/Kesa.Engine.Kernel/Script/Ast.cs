@@ -20,7 +20,7 @@ namespace Kesa.Engine.Script
         /// <summary>
         /// 이 식을 칸 배치 하나에서 풀어 만든 실행 노드 (G226). 실행기만 채우고 읽으며, 쓸 때마다 배치가 처음과 같은 객체인지 확인한다.
         /// </summary>
-        internal object? Compiled { get; set; }
+        internal object? Compiled;
     }
 
     public sealed class NameExpr : Expr
@@ -32,7 +32,7 @@ namespace Kesa.Engine.Script
         /// 이 자리에서 이름이 전역·내장으로 풀린 결과 (인라인 캐시). <see cref="AttributeExpr.Cache"/>처럼 실행만 채우고 읽으며, 쓸 때마다
         /// 같은 실행기·같은 모드이고 그 이름이 지역 변수가 아닌지 확인한다.
         /// </summary>
-        internal object? Cache { get; set; }
+        internal object? Cache;
     }
 
     public sealed class IntLiteral : Expr
@@ -152,7 +152,7 @@ namespace Kesa.Engine.Script
         /// 타입을 로드 때 알 수 없는 <c>u.Food</c>도 같은 자리는 대개 같은 것을 가리키므로 두 번째부터 문자열로 찾지 않는다.
         /// 들어 있는 것은 바뀌지 않는 객체이고 맞는지 확인하고 쓰므로, 틀린 것이 들어 있어도 결과는 캐시가 없을 때와 같다.
         /// </summary>
-        internal object? Cache { get; set; }
+        internal object? Cache;
     }
 
     public sealed class IndexExpr : Expr
@@ -313,7 +313,7 @@ namespace Kesa.Engine.Script
         /// <summary>
         /// 이 문장을 칸 배치 하나에서 풀어 만든 실행 노드 (G226). 실행기만 채우고 읽으며, 쓸 때마다 배치가 처음과 같은 객체인지 확인한다.
         /// </summary>
-        internal object? Compiled { get; set; }
+        internal object? Compiled;
     }
 
     public sealed class ExprStmt : Stmt
@@ -376,7 +376,7 @@ namespace Kesa.Engine.Script
         public Expr Body { get; }
 
         /// <summary>이 함수의 지역 변수 칸 배치 (실행기가 처음 부를 때 채운다, G226).</summary>
-        internal object? Layout { get; set; }
+        internal object? Layout;
     }
 
     /// <summary>
@@ -462,7 +462,7 @@ namespace Kesa.Engine.Script
         public IReadOnlyList<Stmt> Body { get; }
 
         /// <summary>이 함수의 지역 변수 칸 배치 (실행기가 처음 부를 때 채운다, G226).</summary>
-        internal object? Layout { get; set; }
+        internal object? Layout;
     }
 
     /// <summary>

@@ -147,10 +147,7 @@ namespace Kesa.Engine.Script
         {
             var code = (PureEvaluator.StmtNode[]?)layout.FunctionCode;
             if (code == null)
-            {
-                code = PureEvaluator.StmtBuilder.Body(def.Body, layout);
-                layout.FunctionCode = code;
-            }
+                code = (PureEvaluator.StmtNode[])SharedCache.Fill(ref layout.FunctionCode, PureEvaluator.StmtBuilder.Body(def.Body, layout));
             var block = NewBlock(def.Body, code);
             block.Next = next;
             return block;
@@ -359,7 +356,7 @@ namespace Kesa.Engine.Script
             var resolved = slot >= 0
                 ? new NameSite(layout, slot, null, null, null)
                 : new NameSite(layout, -1, _owner, frame.Function.Mod, LookupFree(site.Name, frame));
-            site.Cache = resolved;
+            SharedCache.Publish(ref site.Cache, resolved);
             return resolved;
         }
 

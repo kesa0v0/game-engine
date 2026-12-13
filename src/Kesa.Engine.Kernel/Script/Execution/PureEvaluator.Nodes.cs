@@ -52,7 +52,7 @@ namespace Kesa.Engine.Script
             {
                 if (expr.Compiled is CompiledSite site && ReferenceEquals(site.Layout, layout)) return site.Node;
                 var node = Build(expr, layout);
-                expr.Compiled = new CompiledSite(layout, node);
+                SharedCache.Publish(ref expr.Compiled, new CompiledSite(layout, node));
                 return node;
             }
 
@@ -190,16 +190,15 @@ namespace Kesa.Engine.Script
         private sealed class FreeNode : ExprNode
         {
             private readonly string _name;
-            private PureEvaluator? _owner;
-            private string? _mod;
-            private Value? _value;
+            private Found? _found; // 세 값을 한 객체로: 다른 월드의 스레드가 섞어 쓰지 않게 (G500)
 
             public FreeNode(string name, SourceSpan span) : base(span) => _name = name;
 
             public override Value Eval(Session s, Frame f)
             {
                 s.Tick(this);
-                if (ReferenceEquals(_owner, s.Owner) && string.Equals(_mod, f.Function.Mod)) return _value!;
+                var found = _found;
+                if (found != null && ReferenceEquals(found.Owner, s.Owner) && string.Equals(found.Mod, f.Function.Mod)) return found.Value;
                 return Find(s, f);
             }
 
@@ -214,10 +213,22 @@ namespace Kesa.Engine.Script
                 {
                     throw;
                 }
-                _owner = s.Owner;
-                _mod = f.Function.Mod;
-                _value = value;
+                SharedCache.Publish(ref _found, new Found(s.Owner, f.Function.Mod, value));
                 return value;
+            }
+
+            private sealed class Found
+            {
+                public Found(PureEvaluator owner, string? mod, Value value)
+                {
+                    Owner = owner;
+                    Mod = mod;
+                    Value = value;
+                }
+
+                public PureEvaluator Owner { get; }
+                public string? Mod { get; }
+                public Value Value { get; }
             }
         }
 

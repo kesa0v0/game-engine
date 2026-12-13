@@ -582,7 +582,7 @@ namespace Kesa.Engine.Runtime
         {
             if (site.Cache is ComponentSite cached && ReferenceEquals(cached.Schema, _schema))
                 return SiblingOrNone(Record(id, cached.Component.Name), cached.Component);
-            if (_schema.TryGetComponent(site.Name, out var component)) site.Cache = new ComponentSite(_schema, component);
+            if (_schema.TryGetComponent(site.Name, out var component)) SharedCache.Publish(ref site.Cache, new ComponentSite(_schema, component));
             return EntityAttribute(id, site.Name);
         }
 
@@ -611,7 +611,7 @@ namespace Kesa.Engine.Runtime
             if (site.Cache is MemberSite cached && ReferenceEquals(cached.Component, component)) return cached;
             if (!component.TryGetMember(site.Name, out var member)) return null;
             var found = new MemberSite(component, member);
-            site.Cache = found;
+            SharedCache.Publish(ref site.Cache, found);
             return found;
         }
 
