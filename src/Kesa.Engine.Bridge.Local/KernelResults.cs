@@ -59,6 +59,14 @@ namespace Kesa.Engine.Bridge.Local
         public static BridgeMoves NoMoves(WorldException error) =>
             new BridgeMoves(Array.Empty<BridgeMove>(), false, null, new[] { Error(error) });
 
+        /// <summary>주어진 인자를 커널 값으로 바꿀 수 없어 나열하지 못함.</summary>
+        public static BridgeMoves NoMoves(BridgeValueException error) =>
+            new BridgeMoves(Array.Empty<BridgeMove>(), false, null, new[] { new BridgeReason(BridgeReasonKind.Error, message: error.Message) });
+
+        /// <summary>인자를 커널 값으로 바꿀 수 없다(숨김·글·선택지는 호스트에서 커널로 넘어가지 않는다).</summary>
+        public static BridgeResult BadValue(BridgeValueException error) =>
+            new BridgeResult(false, SubmitOutcome.ArgumentsRejected.ToString(), new[] { new BridgeReason(BridgeReasonKind.Error, message: error.Message) });
+
         /// <summary>사전 조건만 본 결과(G342). 통과하면 <c>Passed</c>.</summary>
         public static BridgeResult Check(PreconditionReport report, Func<EntityId, string?> defOf)
         {
