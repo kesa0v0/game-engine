@@ -106,5 +106,25 @@ namespace Kesa.Engine.Tests.Runtime
             Assert.That(((StrValue)bot.Stored("Mind", "note")).Value, Is.EqualTo("script_error"));
             Assert.That(world.Save(), Is.EqualTo(before));
         }
+
+        [Test]
+        public void AnInnerBlockCopiesAVeiledMemberThatHasNoDefault()
+        {
+            Mod("core",
+                schema: "component(\"Card\", face=field(int))\ncomponent(\"Up\", on=field(bool, default=False))\n" +
+                        "deftype(\"Side\", components=[\"Up\"])\ndeftype(\"Deck\", components=[\"Card\", \"Up\"])\n" +
+                        "bot_state(\"Mind\", note=field(str, default=\"\"))\n",
+                defs: "Side(\"Red\")\nDeck(\"Card\")\n" +
+                      "@view_rule(Card)\ndef face_down(viewer, entity):\n    return entity.Up.on\n" +
+                      "@bot\ndef peek(me: Ref[Side]):\n    with imagine():\n        with imagine():\n            x = 1\n    bot.Mind.note = \"ok\"\n");
+            var world = new World(LoadClean());
+            world.Create("core:Card", new Init(world.Member("Card", "face"), new IntValue(42)));
+            var red = world.Create("core:Red");
+            world.Seat(red, "bot", SeatKind.Ai);
+            var bot = world.NewBot("core.peek", red);
+            var result = world.ViewAs("bot").Think(bot);
+            Assert.That(result.Outcome, Is.EqualTo(ThinkOutcome.Thought), result.Error?.Message);
+            Assert.That(((StrValue)bot.Stored("Mind", "note")).Value, Is.EqualTo("ok"));
+        }
     }
 }
