@@ -44,6 +44,11 @@ namespace Kesa.Engine.Bridge.Local
 
         private long _markStamp;
 
+        // 판을 불러와 갈아 끼우면 새 판의 효과 도장과 묶음 번호는 처음부터 다시 센다: 호스트가 든 도장에 이어지게 밀어 준다
+        private World? _fxWorld;
+        private long _fxStampShift, _fxBatchShift, _fxLastStamp, _fxLastBatch;
+        private const long FirstFxStamp = 1; // 새로 만들거나 불러온 판의 효과 도장 (World.Fx)
+
         internal LocalSession(LocalHost host, string connection)
         {
             _host = host;
@@ -81,10 +86,10 @@ namespace Kesa.Engine.Bridge.Local
         public ValueTask<BridgeCall> Call(string key, string function, IReadOnlyList<BridgeValue> arguments)
         {
             var view = View;
-            var args = new Value[arguments.Count];
-            for (int i = 0; i < args.Length; i++) args[i] = KernelValues.ToKernel(arguments[i]);
             try
             {
+                var args = new Value[arguments.Count];
+                for (int i = 0; i < args.Length; i++) args[i] = KernelValues.ToKernel(arguments[i]);
                 var result = view.Call(_ui, function, args);
                 var value = KernelValues.ToBridge(result.Value, DefOf(view));
                 _receipts[key] = result;
@@ -99,6 +104,23 @@ namespace Kesa.Engine.Bridge.Local
             {
                 _receipts[key] = null;
                 return Done(new BridgeCall(null, e.Message));
+            }
+        }
+
+        /// <summary>경계 값을 커널 값으로. 넘길 수 없는 값(숨김·글·선택지)은 예외가 아니라 인자 거절 결과다.</summary>
+        private static bool TryArguments(IReadOnlyDictionary<string, BridgeValue> arguments, out IReadOnlyDictionary<string, Value> args, out BridgeResult bad)
+        {
+            try
+            {
+                args = KernelValues.ToKernel(arguments);
+                bad = null!;
+                return true;
+            }
+            catch (BridgeValueException e)
+            {
+                args = null!;
+                bad = KernelResults.BadValue(e);
+                return false;
             }
         }
 
@@ -226,15 +248,37 @@ namespace Kesa.Engine.Bridge.Local
                 if (pair.Value.Stamp > since) changed.Add(pair.Value.Mark);
             var gone = new List<string>();
             foreach (var pair in _marksGone)
-                if (pair.Value > since) gone.Add(pair.Key);
+                if (since > 0 && pair.Value > since) gone.Add(pair.Key);
             return Done(new BridgeWorldMarks(_markStamp, changed, gone));
         }
 
         public ValueTask<BridgeWorldFx> WorldFx(long since)
         {
+            var world = World;
+            if (!ReferenceEquals(world, _fxWorld))
+            {
+                if (_fxWorld != null)
+                {
+                    _fxStampShift = _fxLastStamp - FirstFxStamp;
+                    _fxBatchShift = _fxLastBatch;
+                }
+                _fxWorld = world;
+            }
+            bool missed = false;
+            long worldSince = since;
+            if (since > 0)
+            {
+                worldSince = since - _fxStampShift;
+                // 갈아 끼우기 전에 받지 못한 효과는 옛 판과 함께 없어졌다
+                if (worldSince < FirstFxStamp)
+                {
+                    missed = true;
+                    worldSince = FirstFxStamp;
+                }
+            }
             var view = View;
             var defOf = DefOf(view);
-            var fx = view.WorldFx(_ui, since);
+            var fx = view.WorldFx(_ui, worldSince);
             var batches = new List<BridgeFxBatch>();
             foreach (var batch in fx.Batches)
             {
@@ -256,9 +300,13 @@ namespace Kesa.Engine.Bridge.Local
                         effects.Add(new BridgeFx(item.Function, null, null, e.Message, item.Signal));
                     }
                 }
-                batches.Add(new BridgeFxBatch(batch.Batch, effects));
+                long number = batch.Batch + _fxBatchShift;
+                _fxLastBatch = Math.Max(_fxLastBatch, number);
+                batches.Add(new BridgeFxBatch(number, effects));
             }
-            return Done(new BridgeWorldFx(fx.Stamp, fx.Missed, batches));
+            long stamp = fx.Stamp + _fxStampShift;
+            _fxLastStamp = Math.Max(_fxLastStamp, stamp);
+            return Done(new BridgeWorldFx(stamp, fx.Missed || missed, batches));
         }
 
         /// <summary>
@@ -435,6 +483,10 @@ namespace Kesa.Engine.Bridge.Local
             {
                 return Done(KernelResults.NoMoves(e));
             }
+            catch (BridgeValueException e)
+            {
+                return Done(KernelResults.NoMoves(e));
+            }
         }
 
         public ValueTask<BridgeMoves> LegalUiMoves(string action, IReadOnlyDictionary<string, BridgeValue> given, int max)
@@ -448,11 +500,15 @@ namespace Kesa.Engine.Bridge.Local
             {
                 return Done(KernelResults.NoMoves(e));
             }
+            catch (BridgeValueException e)
+            {
+                return Done(KernelResults.NoMoves(e));
+            }
         }
 
         public ValueTask<BridgeResult> Check(string name, IReadOnlyDictionary<string, BridgeValue> arguments)
         {
-            var args = KernelValues.ToKernel(arguments);
+            if (!TryArguments(arguments, out var args, out var bad)) return Done(bad);
             var view = View;
             try
             {
@@ -482,7 +538,7 @@ namespace Kesa.Engine.Bridge.Local
 
         public ValueTask<BridgeResult> Deliver(string command, IReadOnlyDictionary<string, BridgeValue> arguments)
         {
-            var args = KernelValues.ToKernel(arguments);
+            if (!TryArguments(arguments, out var args, out var bad)) return Done(bad);
             var delivered = World.Deliver(Connection, new UiSubmission(command, args));
             _host.Log.Note(World.Tick, command, delivered);
             var view = View;
@@ -495,7 +551,7 @@ namespace Kesa.Engine.Bridge.Local
 
         public ValueTask<BridgeResult> Submit(string command, IReadOnlyDictionary<string, BridgeValue> arguments)
         {
-            var args = KernelValues.ToKernel(arguments);
+            if (!TryArguments(arguments, out var args, out var bad)) return Done(bad);
             var view = View;
             var submitted = World.Submit(Connection, command, args);
             _host.Log.Note(World.Tick, command, submitted);
@@ -504,7 +560,7 @@ namespace Kesa.Engine.Bridge.Local
 
         public ValueTask<BridgeResult> Respond(long request, string command, IReadOnlyDictionary<string, BridgeValue> arguments)
         {
-            var args = KernelValues.ToKernel(arguments);
+            if (!TryArguments(arguments, out var args, out var bad)) return Done(bad);
             var view = View;
             var answered = World.Respond(Connection, request, command, args);
             _host.Log.Note(World.Tick, command, answered);
@@ -514,8 +570,9 @@ namespace Kesa.Engine.Bridge.Local
         /// <summary>화면 동작을 하고 적힌 <c>submit</c>을 차례로 낸다. 하나가 실패해도 나머지는 낸다(콘솔 호스트와 같다, G283).</summary>
         public ValueTask<BridgeResult> Act(string action, IReadOnlyDictionary<string, BridgeValue> arguments)
         {
+            if (!TryArguments(arguments, out var args, out var bad)) return Done(bad);
             var view = View;
-            var acted = view.Act(_ui, action, KernelValues.ToKernel(arguments));
+            var acted = view.Act(_ui, action, args);
             if (acted.Error != null) _host.Log.Note(World.Tick, action, acted.Error);
             return Done(Delivered(view, view.Show(acted)));
         }
