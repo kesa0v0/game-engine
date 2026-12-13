@@ -519,7 +519,8 @@ namespace Kesa.Engine.Runtime
                     rows.Put(key.Value, record);
                 }
             }
-            CheckFilled(entity, where, problems);
+            // 시험 판은 같은 내용의 산 판을 복사하므로 새 멤버가 없고, 가린 값(G464)은 비어 있는 것이 맞다
+            if (!IsTrial) CheckFilled(entity, where, problems);
         }
 
         /// <summary>
