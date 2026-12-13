@@ -276,6 +276,23 @@ namespace Kesa.Engine.Ui.Tests
         }
 
         [Test]
+        public async Task AValueThatLooksLikeASecondCopyIsNotMatchedWithOne()
+        {
+            await Mount("<ui:VisualElement><ui:VisualElement name=\"list\" for=\"t in arena.hash_tags()\"><ui:Label bind-text=\"t\" /></ui:VisualElement></ui:VisualElement>");
+            var list = Renderer.Named("list");
+            var tagged = list.Children[1];
+
+            SetHp(A, 5);
+            await Ui.RefreshAsync();
+            Assert.That(list.Children.Where(c => !c.Removed).Select(c => c.Text), Is.EqualTo(new[] { "a", "a", "a#1" }));
+            Assert.That(list.Children[2], Is.SameAs(tagged), "'a#1' keeps its element; the new second 'a' is a new one");
+
+            SetHp(A, 1);
+            await Ui.RefreshAsync();
+            Assert.That(list.Children.Where(c => !c.Removed).Select(c => c.Text), Is.EqualTo(new[] { "a", "a#1" }));
+        }
+
+        [Test]
         public async Task AnIncludeArgumentFromACallFollowsItsReceipt()
         {
             Files["UI/Row"] = "<ui:Label params=\"who\" name=\"row\" bind-text=\"arena.hp(who)\" />";

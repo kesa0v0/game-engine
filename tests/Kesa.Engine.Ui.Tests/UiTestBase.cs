@@ -42,6 +42,7 @@ namespace Kesa.Engine.Ui.Tests
             "@command(free=True, acts_for=lambda hero: hero)\ndef Rest(hero: Ref[Hero]):\n    hero.Hp.v += 1\n" +
             "def hp_order():\n    return [u for u in query(Unit) if u.Hp.v < 3] + [u for u in query(Unit) if u.Hp.v >= 3]\n" +
             "def tags():\n    big = [u for u in query(Unit) if u.Hp.v > 3]\n    return [\"x\", \"y\", \"x\"] if len(big) > 0 else [\"x\", \"x\"]\n" +
+            "def hash_tags():\n    big = [u for u in query(Unit) if u.Hp.v > 3]\n    return [\"a\", \"a\", \"a#1\"] if len(big) > 0 else [\"a\", \"a#1\"]\n" +
             "@ui_action\ndef ask():\n    ui.Confirm.open = True\n" +
             "@ui_action\ndef answer():\n    ui.Confirm.open = False\n" +
             "def asking():\n    return ui.Confirm.open\n" +

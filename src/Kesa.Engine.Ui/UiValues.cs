@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Kesa.Engine.Bridge;
 
 namespace Kesa.Engine.Ui
@@ -101,7 +102,8 @@ namespace Kesa.Engine.Ui
             }
             seen.TryGetValue(key, out int count);
             seen[key] = count + 1;
-            return count == 0 ? key : key + "#" + count;
+            // 겹친 것은 숫자로 시작해 글자로 시작하는 값 키("s" + 값)와 부딪히지 않는다
+            return count == 0 ? key : count.ToString(CultureInfo.InvariantCulture) + "#" + key;
         }
     }
 
